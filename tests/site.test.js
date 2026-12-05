@@ -75,6 +75,19 @@ describe("phones and tablets", () => {
     assert.match(rule, /overscroll-behavior: none;/);
   });
 
+  it("uses the same landscape rule in style.css and game.js", () => {
+    // style.css moves the buttons to a side column and game.js widens the
+    // play area; if the two rules drift apart the layout breaks.
+    const query = "(orientation: landscape) and (pointer: coarse)";
+    assert.ok(css.includes(`@media ${query}`), "style.css rule missing");
+    assert.ok(read("game.js").includes(`"${query}"`), "game.js rule missing");
+  });
+
+  it("reaches the screen edges and keeps clear of notches", () => {
+    assert.match(html, /viewport-fit=cover/);
+    assert.match(css, /env\(safe-area-inset-left\)/);
+  });
+
   it("guards against back swipes once a game starts", () => {
     const js = read("game.js");
     assert.match(js, /function guardHistory\(\)/);

@@ -68,6 +68,17 @@ little hands do by accident. Keep these when you change the game:
 - **Sound:** iOS only lets audio start from a finished tap (`touchend`/`click`),
   not `pointerdown`, so `wakeAudio()` resumes the `AudioContext` on every
   finished tap and key press.
+- **Landscape:** on a touch screen held sideways (a phone, or a folding phone
+  opened up), `style.css` moves the buttons to a slim column on the left and
+  `game.js` widens the play area to fill the screen: it stays 720 units tall and
+  grows from 480 up to `MAX_W` (1400) units wide. Waves get more enemies (by the
+  square root of the width ratio) so a wide field stays busy, and `setWidth()`
+  rescales everything's x position when the width changes mid-game. The score
+  text scales up when the game is drawn small. Desktop and portrait keep the
+  classic 480×720 layout. The media query
+  `(orientation: landscape) and (pointer: coarse)` appears in both files and a
+  test keeps them in sync. `viewport-fit=cover` plus `env(safe-area-inset-*)`
+  padding keeps the game clear of notches and rounded corners.
 - **Home screen:** `manifest.webmanifest` (`display: standalone`) and the
   `apple-mobile-web-app-capable` meta let the game be added to the Home Screen,
   where it opens full screen with no browser back swipe at all.
