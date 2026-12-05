@@ -45,6 +45,10 @@ body {
   background: #05060f;
   color: #e8ebee;
   overflow: hidden;
+  /* viewport-fit=cover lets the page reach the screen edges, so keep clear of
+     notches, rounded corners and the home indicator. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 .topbar {
@@ -254,5 +258,52 @@ canvas {
 @media (hover: hover) and (pointer: fine) {
   .bomb {
     display: none;
+  }
+}
+
+/* A touch screen held sideways (a phone, or a folding phone opened up): the
+   buttons move to a slim column on the left so the game gets the full height,
+   and game.js widens the play area to fill the rest. */
+@media (orientation: landscape) and (pointer: coarse) {
+  body {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .topbar {
+    flex-direction: column;
+    justify-content: flex-start;
+    width: auto;
+    max-width: none;
+    padding: 0.5rem;
+  }
+
+  .buttons {
+    flex-direction: column;
+  }
+
+  .back {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.1rem;
+    background: #181c22;
+    border: 1px solid #2a313a;
+    border-radius: 0.5rem;
+  }
+
+  .back-label {
+    display: none;
+  }
+
+  .stage {
+    align-items: center;
+    padding: 0.5rem 0.5rem 0.5rem 0;
+  }
+
+  .bomb {
+    right: 1rem;
+    bottom: 1rem;
   }
 }

@@ -1,10 +1,16 @@
 "use strict";
 
-// Nova Patrol: a wave-based space shooter. Everything is drawn on a 480x720
-// canvas in game units and scaled to fit the screen.
+// Nova Patrol: a wave-based space shooter. Everything is drawn in game units
+// and scaled to fit the screen. The play area is 720 units tall and normally
+// 480 wide; on a touch screen held sideways it widens to fill the screen.
 (() => {
-  const W = 480;
+  const BASE_W = 480;
+  const MAX_W = 1400;
   const H = 720;
+  let W = BASE_W;
+  const wideLayout = window.matchMedia(
+    "(orientation: landscape) and (pointer: coarse)",
+  );
   const TAU = Math.PI * 2;
 
   const canvas = document.getElementById("game");
@@ -174,7 +180,8 @@
       if (n >= 3) table.push(["rock", 4]);
       if (n >= 4) table.push(["gunner", 3 + n * 0.3]);
       if (n >= 6) table.push(["diver", 4 + n * 0.3]);
-      const count = 7 + n * 2;
+      // A wider play area gets more enemies, so it stays as busy.
+      const count = Math.round((7 + n * 2) * Math.sqrt(W / BASE_W));
       const gap = Math.max(0.28, 1.1 - n * 0.07);
       for (let i = 0; i < count; i++) {
         spawnQueue.push({ type: pickWeighted(table), gap });
@@ -1156,6 +1163,14 @@
 
   function drawHud() {
     ctx.save();
+    // When the game is drawn small (a phone held sideways), scale the score
+    // and status text up so it stays readable. HW and HH are the play area in
+    // these scaled units.
+    const pxPerUnit = canvas.clientHeight / H || 1;
+    const hs = clamp(0.75 / pxPerUnit, 1, 1.6);
+    ctx.scale(hs, hs);
+    const HW = W / hs;
+    const HH = H / hs;
     ctx.shadowBlur = 0;
     ctx.font = "bold 18px 'Roboto Mono', monospace";
     ctx.textBaseline = "top";
@@ -1174,10 +1189,10 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#9aa4af";
     ctx.font = "12px 'Roboto Mono', monospace";
-    ctx.fillText(`BEST ${Math.max(best, score).toLocaleString()}`, W - 12, 12);
+    ctx.fillText(`BEST ${Math.max(best, score).toLocaleString()}`, HW - 12, 12);
     ctx.fillStyle = "#7dd3fc";
     for (let i = 0; i < player.lives; i++)
-      drawMiniShip(W - 18 - i * 22, 40, 0.5);
+      drawMiniShip(HW - 18 - i * 22, 40, 0.5);
 
     // bottom: bombs and active power-ups
     ctx.textAlign = "left";
@@ -1187,7 +1202,7 @@
     ctx.fillText(
       `BOMBS ${"●".repeat(player.bombs)}${"○".repeat(3 - player.bombs)}`,
       12,
-      H - 10,
+      HH - 10,
     );
     const status = [];
     if (player.weapon > 1) status.push(["GUNS " + player.weapon, "#60a5fa"]);
@@ -1199,13 +1214,13 @@
     ctx.font = "12px 'Roboto Mono', monospace";
     for (const [text, color] of status) {
       ctx.fillStyle = color;
-      ctx.fillText(text, sx, H - 30);
+      ctx.fillText(text, sx, HH - 30);
       sx += ctx.measureText(text).width + 14;
     }
 
     const boss = enemies.find((e) => e.type === "boss");
     if (boss) {
-      const w = W - 120;
+      const w = HW - 120;
       ctx.fillStyle = "#1f2937";
       ctx.fillRect(60, 70, w, 8);
       ctx.fillStyle = boss.color;
@@ -1299,8 +1314,13 @@
   function resize() {
     const availW = Math.max(160, stage.clientWidth - 16);
     const availH = Math.max(240, stage.clientHeight - 8);
-    const cssW = Math.floor(Math.min(availW, (availH * W) / H));
-    const cssH = Math.floor((cssW * H) / W);
+    const width = wideLayout.matches
+      ? Math.round(clamp((H * availW) / availH, BASE_W, MAX_W))
+      : BASE_W;
+    if (width !== W) setWidth(width);
+    const scale = Math.min(availW / W, availH / H);
+    const cssW = Math.floor(W * scale);
+    const cssH = Math.floor(H * scale);
     canvas.style.width = `${cssW}px`;
     canvas.style.height = `${cssH}px`;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1308,6 +1328,20 @@
     canvas.height = Math.round(cssH * dpr);
   }
   window.addEventListener("resize", resize);
+  wideLayout.addEventListener?.("change", resize);
+
+  // Changing the play area's width (rotating, or unfolding the phone) keeps
+  // everything at the same place relative to the edges, mid-game too.
+  function setWidth(width) {
+    const k = width / W;
+    W = width;
+    const lists = [stars, bullets, enemyBullets, enemies, powerups, particles];
+    for (const list of [...lists, floaters]) for (const o of list) o.x *= k;
+    for (const e of enemies) if (e.baseX !== undefined) e.baseX *= k;
+    if (player) player.x *= k;
+    pointer.sx *= k;
+    pointer.px *= k;
+  }
 
   let last = performance.now();
   function frame(now) {
