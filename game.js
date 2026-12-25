@@ -792,7 +792,6 @@ function initGame(createScene) {
     shake = 0.5;
     scene.playerExplode(player.x, player.y, player.lives <= 0, reducedMotion);
     sound("hurt");
-    if (player.lives <= 0) gameOver();
   }
 
   function useBomb() {
@@ -861,10 +860,12 @@ function initGame(createScene) {
     if (ev.repeat) return;
     if (k === "p" || k === "escape") togglePause();
     else if ((k === "b" || k === "x") && state === "playing") useBomb();
-    else if (k === "enter" && (state === "menu" || state === "over")) {
-      ev.preventDefault(); // or the focused Start button would click too
+    else if (
+      k === "enter" &&
+      (state === "menu" || state === "over") &&
+      !ev.target.closest?.("a, button")
+    )
       startGame();
-    }
   });
   window.addEventListener("keyup", (ev) => keys.delete(ev.key.toLowerCase()));
   window.addEventListener("blur", () => {
@@ -1066,6 +1067,17 @@ function initGame(createScene) {
       }
     }
 
+    // power-ups
+    for (const p of powerups) {
+      p.y += p.vy * dt;
+      p.t += dt;
+      p.x += Math.sin(p.t * 3) * 25 * dt;
+      if (hits({ x: player.x, y: player.y, r: player.r + 6 }, p)) {
+        p.used = true;
+        collect(p);
+      }
+    }
+
     // enemies and bullets vs player
     const hitbox = { x: player.x, y: player.y, r: player.r * 0.6 };
     for (const e of enemies) {
@@ -1081,23 +1093,13 @@ function initGame(createScene) {
       }
     }
 
-    // power-ups
-    for (const p of powerups) {
-      p.y += p.vy * dt;
-      p.t += dt;
-      p.x += Math.sin(p.t * 3) * 25 * dt;
-      if (hits({ x: player.x, y: player.y, r: player.r + 6 }, p)) {
-        p.used = true;
-        collect(p);
-      }
-    }
-
     const onScreen = (o, m = 40) =>
       o.x > -m && o.x < W + m && o.y > -120 && o.y < H + m;
     bullets = bullets.filter((b) => !b.used && onScreen(b, 10));
     enemyBullets = enemyBullets.filter((b) => !b.used && onScreen(b, 10));
     enemies = enemies.filter((e) => !e.dead && onScreen(e, 60));
     powerups = powerups.filter((p) => !p.used && p.y < H + 20);
+    if (player.lives <= 0) gameOver();
   }
 
   // ---------- HUD & text overlay ----------
