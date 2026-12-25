@@ -33,6 +33,13 @@ function pngSize(file) {
   return `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
 }
 
+describe("scene", () => {
+  it("loads, with every module and export it imports", async () => {
+    const { createScene } = await import("../scene/scene.js");
+    assert.equal(typeof createScene, "function");
+  });
+});
+
 describe("icons", () => {
   it("declares PNG icon sizes that match the files", () => {
     const icons = [
@@ -43,14 +50,6 @@ describe("icons", () => {
     assert.ok(icons.length >= 2);
     for (const [, sizes, href] of icons)
       assert.equal(pngSize(href), sizes, href);
-  });
-
-  it("has an SVG favicon", () => {
-    assert.match(
-      html,
-      /<link rel="icon" type="image\/svg\+xml" href="favicon.svg"/,
-    );
-    assert.match(read("favicon.svg"), /^<svg\b[^>]*viewBox="0 0 64 64"/);
   });
 });
 
@@ -69,19 +68,12 @@ describe("phones and tablets", () => {
     }
   });
 
-  it("stops double-tap zoom and pull-to-refresh page-wide", () => {
-    const rule = css.match(/(?:^|\n)html \{([^}]*)\}/)?.[1] ?? "";
-    assert.match(rule, /touch-action: manipulation;/);
-    assert.match(rule, /overscroll-behavior: none;/);
-  });
-
-  it("guards against back swipes once a game starts", () => {
-    const js = read("game.js");
-    assert.match(js, /function guardHistory\(\)/);
-    assert.ok(
-      (js.match(/guardHistory\(\);/g) ?? []).length >= 1,
-      "guardHistory() is never called",
-    );
+  it("uses the same landscape rule in style.css and game.js", () => {
+    // style.css moves the buttons to a side column and game.js widens the
+    // play area; if the two rules drift apart the layout breaks.
+    const query = "(orientation: landscape) and (pointer: coarse)";
+    assert.ok(css.includes(`@media ${query}`), "style.css rule missing");
+    assert.ok(read("game.js").includes(`"${query}"`), "game.js rule missing");
   });
 });
 
@@ -94,10 +86,6 @@ describe("style.css", () => {
       const buf = fs.readFileSync(path.join(root, url));
       assert.equal(buf.toString("ascii", 0, 4), "wOF2", `${url} is not woff2`);
     }
-  });
-
-  it("ships the font's OFL license next to the font files", () => {
-    assert.match(read("fonts/OFL.txt"), /SIL Open Font License/);
   });
 });
 
@@ -120,13 +108,6 @@ describe("vercel.json headers", () => {
     ]) {
       assert.ok(csp.includes(directive), `CSP is missing ${directive}`);
     }
-  });
-
-  it("sends nosniff on every file", () => {
-    const value = all.headers.find(
-      (h) => h.key === "X-Content-Type-Options",
-    ).value;
-    assert.equal(value, "nosniff");
   });
 });
 

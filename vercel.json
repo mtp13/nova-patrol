@@ -37,7 +37,7 @@
       ]
     },
     {
-      "source": "/(index\\.html|game\\.js|style\\.css)",
+      "source": "/(index\\.html|game\\.js|style\\.css|manifest\\.webmanifest|scene/.*|vendor/.*)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -1,14 +1,23 @@
 "use strict";
 
-// Nova Patrol: a wave-based space shooter. Everything is drawn on a 480x720
-// canvas in game units and scaled to fit the screen.
-(() => {
-  const W = 480;
+function initGame(createScene) {
+  const BASE_W = 480;
+  const MAX_W = 1400;
   const H = 720;
-  const TAU = Math.PI * 2;
+  let W = BASE_W;
+  const wideLayout = window.matchMedia(
+    "(orientation: landscape) and (pointer: coarse)",
+  );
+  const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reducedMotion = reducedQuery.matches;
+  reducedQuery.addEventListener?.("change", (ev) => {
+    reducedMotion = ev.matches;
+  });
 
+  const playfield = document.getElementById("playfield");
   const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
+  const textCanvas = document.getElementById("game-text");
+  const ctx = textCanvas.getContext("2d");
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlay-title");
   const overlayBody = document.getElementById("overlay-body");
@@ -57,10 +66,12 @@
   // ---------- sound (tiny synth, no audio files) ----------
   const SOUNDS = {
     shoot: { wave: "square", f0: 900, f1: 500, d: 0.05, v: 0.015 },
+    mega: { wave: "sawtooth", f0: 520, f1: 1100, d: 0.08, v: 0.03 },
     hit: { wave: "square", f0: 320, f1: 160, d: 0.05, v: 0.03 },
     boom: { wave: "sawtooth", f0: 220, f1: 40, d: 0.35, v: 0.07 },
     big: { wave: "sawtooth", f0: 160, f1: 25, d: 1.2, v: 0.15 },
     power: { wave: "triangle", f0: 400, f1: 1300, d: 0.25, v: 0.08 },
+    freeze: { wave: "sine", f0: 1100, f1: 280, d: 0.45, v: 0.09 },
     hurt: { wave: "sawtooth", f0: 420, f1: 50, d: 0.6, v: 0.12 },
     bomb: { wave: "sawtooth", f0: 140, f1: 30, d: 0.9, v: 0.15 },
     wave: { wave: "triangle", f0: 500, f1: 1000, d: 0.4, v: 0.07 },
@@ -105,27 +116,34 @@
   let enemyBullets = [];
   let enemies = [];
   let powerups = [];
-  let particles = [];
   let floaters = [];
   let spawnQueue;
   let spawnTimer;
-  let wave;
+  let wave = 1;
   let waveDone;
   let nextWaveTimer;
   let banner = null;
-  let score;
-  let combo;
-  let comboTimer;
-  let shake;
-  let flash;
+  let score = 0;
+  let combo = 1;
+  let comboTimer = 0;
+  let freezeTimer = 0;
+  let shake = 0;
+  let flash = 0;
+  let flashColor = [1, 1, 1];
   let time = 0;
 
-  const stars = Array.from({ length: 90 }, () => ({
-    x: rand(0, W),
-    y: rand(0, H),
-    speed: rand(20, 140),
-    size: rand(0.5, 2),
-  }));
+  const POWERUPS = {
+    P: { color: "#60a5fa", label: "P" },
+    R: { color: "#fb923c", label: "R" },
+    S: { color: "#34d399", label: "S" },
+    M: { color: "#c084fc", label: "M" },
+    W: { color: "#22d3ee", label: "W" },
+    F: { color: "#38bdf8", label: "F" },
+    B: { color: "#f87171", label: "B" },
+    L: { color: "#f472b6", label: "♥" },
+  };
+
+  const scene = createScene(canvas, POWERUPS);
 
   function resetGame() {
     player = {
@@ -135,22 +153,26 @@
       lives: 3,
       inv: 0,
       fireCd: 0,
+      wingCd: 0,
       weapon: 1,
       rapid: 0,
       shield: 0,
+      mega: 0,
+      wingman: 0,
       bombs: 1,
     };
     bullets = [];
     enemyBullets = [];
     enemies = [];
     powerups = [];
-    particles = [];
     floaters = [];
     score = 0;
     combo = 1;
     comboTimer = 0;
+    freezeTimer = 0;
     shake = 0;
     flash = 0;
+    flashColor = [1, 1, 1];
     startWave(1);
   }
 
@@ -160,6 +182,7 @@
 
   function startWave(n) {
     wave = n;
+    scene.setWave(n);
     waveDone = false;
     nextWaveTimer = 0;
     spawnQueue = [];
@@ -169,13 +192,15 @@
       spawnQueue.push({ type: "boss", gap: 0 });
     } else {
       showBanner(`WAVE ${n}`, n === 1 ? "Get ready!" : "");
-      const table = [["scout", 10]];
-      if (n >= 2) table.push(["zig", 6], ["squad", 2]);
+      const table = [["scout", 9]];
+      if (n >= 2) table.push(["zig", 6], ["bot", 5], ["squad", 2]);
       if (n >= 3) table.push(["rock", 4]);
-      if (n >= 4) table.push(["gunner", 3 + n * 0.3]);
-      if (n >= 6) table.push(["diver", 4 + n * 0.3]);
-      const count = 7 + n * 2;
-      const gap = Math.max(0.28, 1.1 - n * 0.07);
+      if (n >= 4) table.push(["gunner", 3 + n * 0.25], ["carrier", 2.5]);
+      if (n >= 5) table.push(["mech", 3 + n * 0.25]);
+      if (n >= 6) table.push(["diver", 4 + n * 0.25]);
+      // A wider play area gets more enemies, so it stays as busy.
+      const count = Math.round((8 + n * 2) * Math.sqrt(W / BASE_W));
+      const gap = Math.max(0.24, 1.05 - n * 0.065);
       for (let i = 0; i < count; i++) {
         spawnQueue.push({ type: pickWeighted(table), gap });
       }
@@ -184,6 +209,7 @@
   }
 
   // ---------- enemies ----------
+  const TAU = Math.PI * 2;
   function rockShape(points) {
     return Array.from({ length: points }, (_, i) => ({
       a: (i / points) * TAU,
@@ -218,6 +244,46 @@
           vy: 85 * s,
           pts: 150,
           color: "#f472b6",
+        };
+      case "bot":
+        return {
+          type,
+          x: clamp(x, 42, W - 42),
+          y: -26,
+          r: 16,
+          hp: 4,
+          vy: 64 * s,
+          fireCd: rand(1.1, 1.9),
+          pts: 220,
+          color: "#4ade80",
+        };
+      case "carrier":
+        return {
+          type,
+          x: clamp(x, 60, W - 60),
+          y: -36,
+          r: 26,
+          hp: 11,
+          targetY: rand(85, 165),
+          vx: Math.random() < 0.5 ? -55 : 55,
+          spawnCd: 2.2,
+          life: 0,
+          pts: 500,
+          color: "#c084fc",
+        };
+      case "mech":
+        return {
+          type,
+          x: clamp(x, 48, W - 48),
+          y: -30,
+          r: 19,
+          hp: 7,
+          targetY: rand(80, 210),
+          vx: Math.random() < 0.5 ? -85 : 85,
+          fireCd: rand(1.3, 2.0),
+          life: 0,
+          pts: 400,
+          color: "#f97316",
         };
       case "gunner":
         return {
@@ -266,7 +332,7 @@
         };
       case "boss": {
         const level = wave / 5;
-        const hp = 70 + wave * 14;
+        const hp = 75 + wave * 15;
         return {
           type,
           x: W / 2,
@@ -301,7 +367,7 @@
     }
   }
 
-  function fireAt(e, speed, spread = 0) {
+  function fireAt(e, speed, spread = 0, color = "#fde047") {
     const a = Math.atan2(player.y - e.y, player.x - e.x) + spread;
     enemyBullets.push({
       x: e.x,
@@ -309,7 +375,7 @@
       vx: Math.cos(a) * speed,
       vy: Math.sin(a) * speed,
       r: 5,
-      color: "#fde047",
+      color,
     });
   }
 
@@ -336,6 +402,74 @@
         e.y += e.vy * dt;
         e.phase += dt * 3;
         e.x = e.baseX + Math.sin(e.phase) * e.amp;
+        break;
+      case "bot":
+        e.y += e.vy * dt;
+        e.fireCd -= dt;
+        if (e.fireCd <= 0 && e.y > 20 && e.y < H - 180) {
+          enemyBullets.push(
+            {
+              x: e.x - 10,
+              y: e.y + 12,
+              vx: 0,
+              vy: bulletSpeed(),
+              r: 5,
+              color: "#86efac",
+            },
+            {
+              x: e.x + 10,
+              y: e.y + 12,
+              vx: 0,
+              vy: bulletSpeed(),
+              r: 5,
+              color: "#86efac",
+            },
+          );
+          e.fireCd = Math.max(1.2, 2.2 - wave * 0.06);
+        }
+        break;
+      case "carrier":
+        e.life += dt;
+        if (e.life > 16) {
+          e.y += 120 * dt;
+        } else if (e.y < e.targetY) {
+          e.y += 75 * dt;
+        } else {
+          e.x += e.vx * dt;
+          if (e.x < 44 || e.x > W - 44) {
+            e.vx = -e.vx;
+            e.x = clamp(e.x, 44, W - 44);
+          }
+          e.spawnCd -= dt;
+          if (e.spawnCd <= 0 && enemies.length < 22) {
+            const drone = makeEnemy("scout", e.x);
+            drone.y = e.y + 20;
+            enemies.push(drone);
+            scene.carrierLaunch(e.x, e.y + 18, reducedMotion);
+            e.spawnCd = Math.max(1.7, 2.8 - wave * 0.07);
+          }
+        }
+        break;
+      case "mech":
+        e.life += dt;
+        if (e.life > 14) {
+          e.y += 150 * dt;
+        } else if (e.y < e.targetY) {
+          e.y += 105 * dt;
+        } else {
+          e.x += e.vx * dt;
+          if (e.x < 36 || e.x > W - 36) {
+            e.vx = -e.vx;
+            e.x = clamp(e.x, 36, W - 36);
+          }
+          e.fireCd -= dt;
+          if (e.fireCd <= 0) {
+            for (const off of [-0.18, 0, 0.18]) {
+              fireAt(e, bulletSpeed() * 1.12, off, "#fb923c");
+            }
+            e.fireCd = Math.max(1.1, 2.1 - wave * 0.06);
+          }
+        }
         break;
       case "gunner":
         e.life += dt;
@@ -464,17 +598,21 @@
     comboTimer = 1.6;
 
     if (e.type === "boss") {
-      explode(e.x, e.y, e.color, 120, 380);
-      explode(e.x, e.y, "#ffffff", 60, 250);
+      scene.bossExplode(e.x, e.y, e.color, reducedMotion);
       shake = 0.8;
-      flash = 0.4;
+      flashColor = [1, 0.94, 0.88];
+      flash = 0.45;
       sound("big");
       dropPowerup(e.x - 30, e.y, "L");
       dropPowerup(e.x + 30, e.y, "P");
       enemyBullets = [];
       return;
     }
-    explode(e.x, e.y, e.color, e.r * 1.6, 180);
+    if (e.type === "rock") {
+      scene.rockBreak(e, reducedMotion);
+    } else {
+      scene.enemyExplode(e.x, e.y, e.color, e.r, reducedMotion);
+    }
     sound("boom");
 
     if (e.type === "rock" && e.big) {
@@ -492,27 +630,30 @@
         });
       }
     }
-    const chance = { gunner: 0.35, diver: 0.15, rock: 0.12 }[e.type] ?? 0.07;
+    const chance =
+      {
+        carrier: 0.9,
+        mech: 0.45,
+        gunner: 0.35,
+        bot: 0.25,
+        diver: 0.16,
+        rock: 0.14,
+      }[e.type] ?? 0.08;
     if (Math.random() < chance) dropPowerup(e.x, e.y);
   }
 
   // ---------- power-ups ----------
-  const POWERUPS = {
-    P: { color: "#60a5fa", label: "P" },
-    R: { color: "#fb923c", label: "R" },
-    S: { color: "#34d399", label: "S" },
-    B: { color: "#f87171", label: "B" },
-    L: { color: "#f472b6", label: "♥" },
-  };
-
   function dropPowerup(x, y, kind) {
     const table = [
-      ["P", 35],
-      ["R", 25],
-      ["S", 20],
-      ["B", 15],
+      ["P", 26],
+      ["R", 18],
+      ["S", 16],
+      ["M", 14],
+      ["W", 12],
+      ["F", 10],
+      ["B", 10],
     ];
-    if (player.lives < 5) table.push(["L", 5]);
+    if (player.lives < 5) table.push(["L", 6]);
     powerups.push({
       x,
       y,
@@ -524,7 +665,8 @@
   }
 
   function collect(p) {
-    sound("power");
+    sound(p.kind === "F" ? "freeze" : "power");
+    scene.powerupPulse(p.x, p.y, POWERUPS[p.kind].color, reducedMotion);
     let text = "";
     switch (p.kind) {
       case "P":
@@ -543,6 +685,21 @@
       case "S":
         player.shield = 12;
         text = "SHIELD!";
+        break;
+      case "M":
+        player.mega = 7;
+        text = "MEGA LASER!";
+        break;
+      case "W":
+        player.wingman = 14;
+        text = "WINGMAN BOT!";
+        break;
+      case "F":
+        freezeTimer = 5;
+        flashColor = [0.35, 0.88, 1];
+        flash = 0.28;
+        scene.freezeBurst(p.x, p.y, W, H, reducedMotion);
+        text = "FREEZE PULSE!";
         break;
       case "B":
         player.bombs = Math.min(3, player.bombs + 1);
@@ -565,6 +722,20 @@
   // ---------- player ----------
   function fire() {
     const { x, y } = player;
+    if (player.mega > 0) {
+      bullets.push({
+        x,
+        y: y - 22,
+        vx: 0,
+        vy: -760,
+        r: 9,
+        mega: true,
+        struck: [],
+      });
+      scene.muzzle(x, y - 24, [4.6, 1.2, 7.6], 46);
+      sound("mega");
+      return;
+    }
     const shots = {
       1: [[0, 0]],
       2: [
@@ -591,8 +762,16 @@
         vy: -Math.cos(angle) * 650,
         r: 4,
       });
+      scene.muzzle(x + dx, y - 16);
     }
     sound("shoot");
+  }
+
+  function wingmanPosition() {
+    return {
+      x: player.x + Math.cos(time * 4.5) * 32,
+      y: player.y - 6 + Math.sin(time * 4.5) * 14,
+    };
   }
 
   function hurtPlayer() {
@@ -600,48 +779,31 @@
     if (player.shield > 0) {
       player.shield = 0;
       player.inv = 1;
-      explode(player.x, player.y, "#34d399", 20, 150);
+      scene.shieldBreak(player.x, player.y, reducedMotion);
       sound("hit");
       return;
     }
     player.lives--;
     player.weapon = Math.max(1, player.weapon - 1);
     player.rapid = 0;
+    player.mega = 0;
     player.inv = 2.2;
     combo = 1;
     shake = 0.5;
-    explode(player.x, player.y, "#7dd3fc", 40, 220);
+    scene.playerExplode(player.x, player.y, player.lives <= 0, reducedMotion);
     sound("hurt");
-    if (player.lives <= 0) gameOver();
   }
 
   function useBomb() {
     if (state !== "playing" || player.bombs <= 0) return;
     player.bombs--;
     enemyBullets = [];
+    flashColor = [1, 0.82, 0.45];
     flash = 0.5;
     shake = 0.4;
+    scene.bombBlast(player.x, player.y, W, H, reducedMotion);
     sound("bomb");
     for (const e of [...enemies]) damageEnemy(e, e.type === "boss" ? 20 : 12);
-  }
-
-  // ---------- particles ----------
-  function explode(x, y, color, count, speed) {
-    for (let i = 0; i < count; i++) {
-      const a = rand(0, TAU);
-      const sp = rand(0.2, 1) * speed;
-      const life = rand(0.3, 0.9);
-      particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        life,
-        max: life,
-        color,
-        size: rand(1.5, 3.5),
-      });
-    }
   }
 
   // ---------- input ----------
@@ -698,10 +860,12 @@
     if (ev.repeat) return;
     if (k === "p" || k === "escape") togglePause();
     else if ((k === "b" || k === "x") && state === "playing") useBomb();
-    else if (k === "enter" && (state === "menu" || state === "over")) {
-      ev.preventDefault(); // or the focused Start button would click too
+    else if (
+      k === "enter" &&
+      (state === "menu" || state === "over") &&
+      !ev.target.closest?.("a, button")
+    )
       startGame();
-    }
   });
   window.addEventListener("keyup", (ev) => keys.delete(ev.key.toLowerCase()));
   window.addEventListener("blur", () => {
@@ -782,33 +946,18 @@
   }
 
   function encouragement() {
-    if (wave < 5) return "Tip: keep moving and grab the P power-ups.";
-    if (wave < 10) return "Tip: save a bomb for the boss's ring attack.";
+    if (wave < 5) return "Tip: grab P for more guns and M for Mega Laser!";
+    if (wave < 10) return "Tip: Freeze Pulse slows down boss bullet rings!";
     return "Amazing flying, pilot!";
   }
 
   // ---------- update ----------
   function update(dt) {
     time += dt;
-    for (const s of stars) {
-      s.y += s.speed * dt * (state === "playing" ? 1 : 0.3);
-      if (s.y > H) {
-        s.y = 0;
-        s.x = rand(0, W);
-      }
-    }
     if (banner) {
       banner.t -= dt;
       if (banner.t <= 0) banner = null;
     }
-    for (const p of particles) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= 0.97;
-      p.vy *= 0.97;
-      p.life -= dt;
-    }
-    particles = particles.filter((p) => p.life > 0);
     for (const f of floaters) {
       f.y -= 40 * dt;
       f.t -= dt;
@@ -836,11 +985,24 @@
     player.inv = Math.max(0, player.inv - dt);
     player.rapid = Math.max(0, player.rapid - dt);
     player.shield = Math.max(0, player.shield - dt);
+    player.mega = Math.max(0, player.mega - dt);
+    player.wingman = Math.max(0, player.wingman - dt);
+    freezeTimer = Math.max(0, freezeTimer - dt);
+    const enemyDt = freezeTimer > 0 ? dt * 0.35 : dt;
 
     player.fireCd -= dt;
     if (player.fireCd <= 0) {
       fire();
-      player.fireCd = player.rapid > 0 ? 0.09 : 0.2;
+      player.fireCd = player.mega > 0 ? 0.14 : player.rapid > 0 ? 0.09 : 0.2;
+    }
+    if (player.wingman > 0) {
+      player.wingCd -= dt;
+      if (player.wingCd <= 0) {
+        const { x, y } = wingmanPosition();
+        bullets.push({ x, y: y - 8, vx: 0, vy: -680, r: 3.5 });
+        scene.muzzle(x, y - 8, [0.9, 3.8, 5.6], 18);
+        player.wingCd = 0.24;
+      }
     }
 
     comboTimer -= dt;
@@ -848,7 +1010,7 @@
 
     // spawning
     if (spawnQueue.length) {
-      spawnTimer -= dt;
+      spawnTimer -= enemyDt;
       if (spawnTimer <= 0) {
         const next = spawnQueue.shift();
         spawn(next.type);
@@ -877,32 +1039,42 @@
       b.y += b.vy * dt;
     }
     for (const b of enemyBullets) {
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      b.x += b.vx * enemyDt;
+      b.y += b.vy * enemyDt;
     }
 
     for (const e of enemies) {
-      updateEnemy(e, dt);
+      updateEnemy(e, enemyDt);
       e.flash = Math.max(0, (e.flash ?? 0) - dt);
     }
 
     // player bullets vs enemies
     for (const b of bullets) {
       for (const e of enemies) {
-        if (!e.dead && !b.used && hits(b, e)) {
-          b.used = true;
-          damageEnemy(e, 1);
-          particles.push({
-            x: b.x,
-            y: b.y,
-            vx: rand(-60, 60),
-            vy: rand(20, 80),
-            life: 0.2,
-            max: 0.2,
-            color: "#ffffff",
-            size: 2,
-          });
+        if (e.dead || b.used || b.struck?.includes(e)) continue;
+        if (hits(b, e)) {
+          if (b.mega) b.struck.push(e);
+          else b.used = true;
+          damageEnemy(e, b.mega ? 5 : 1);
+          scene.hitSpark(
+            b.x,
+            b.y,
+            b.mega ? "#c084fc" : e.color,
+            Boolean(b.mega),
+            reducedMotion,
+          );
         }
+      }
+    }
+
+    // power-ups
+    for (const p of powerups) {
+      p.y += p.vy * dt;
+      p.t += dt;
+      p.x += Math.sin(p.t * 3) * 25 * dt;
+      if (hits({ x: player.x, y: player.y, r: player.r + 6 }, p)) {
+        p.used = true;
+        collect(p);
       }
     }
 
@@ -921,26 +1093,16 @@
       }
     }
 
-    // power-ups
-    for (const p of powerups) {
-      p.y += p.vy * dt;
-      p.t += dt;
-      p.x += Math.sin(p.t * 3) * 25 * dt;
-      if (hits({ x: player.x, y: player.y, r: player.r + 6 }, p)) {
-        p.used = true;
-        collect(p);
-      }
-    }
-
     const onScreen = (o, m = 40) =>
       o.x > -m && o.x < W + m && o.y > -120 && o.y < H + m;
     bullets = bullets.filter((b) => !b.used && onScreen(b, 10));
     enemyBullets = enemyBullets.filter((b) => !b.used && onScreen(b, 10));
     enemies = enemies.filter((e) => !e.dead && onScreen(e, 60));
     powerups = powerups.filter((p) => !p.used && p.y < H + 20);
+    if (player.lives <= 0) gameOver();
   }
 
-  // ---------- drawing ----------
+  // ---------- HUD & text overlay ----------
   function polygon(points) {
     ctx.beginPath();
     points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -950,194 +1112,6 @@
   function glow(color, blur = 12) {
     ctx.shadowColor = color;
     ctx.shadowBlur = blur;
-  }
-
-  function drawPlayer() {
-    if (state === "over") return;
-    if (player.inv > 0 && Math.floor(time * 15) % 2 === 0) return;
-    const { x, y } = player;
-    ctx.save();
-    ctx.translate(x, y);
-    // engine flame
-    const flame = 10 + Math.sin(time * 40) * 4;
-    ctx.fillStyle = "#fb923c";
-    glow("#fb923c", 15);
-    polygon([
-      [-5, 12],
-      [5, 12],
-      [0, 12 + flame],
-    ]);
-    ctx.fill();
-    // body
-    glow("#7dd3fc", 14);
-    ctx.fillStyle = "#e0f2fe";
-    polygon([
-      [0, -18],
-      [6, -4],
-      [16, 8],
-      [16, 13],
-      [5, 10],
-      [-5, 10],
-      [-16, 13],
-      [-16, 8],
-      [-6, -4],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = "#0ea5e9";
-    polygon([
-      [0, -10],
-      [3, -2],
-      [-3, -2],
-    ]);
-    ctx.fill();
-    if (player.shield > 0) {
-      const fading = player.shield < 2 && Math.floor(time * 8) % 2 === 0;
-      if (!fading) {
-        ctx.strokeStyle = "#34d399";
-        ctx.lineWidth = 2;
-        glow("#34d399", 18);
-        ctx.beginPath();
-        ctx.arc(0, 0, 24, 0, TAU);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  function drawEnemy(e) {
-    ctx.save();
-    ctx.translate(e.x, e.y);
-    const color = e.flash > 0 ? "#ffffff" : e.color;
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
-    glow(e.color, 12);
-    switch (e.type) {
-      case "scout":
-        polygon([
-          [0, 12],
-          [12, -8],
-          [0, -3],
-          [-12, -8],
-        ]);
-        ctx.fill();
-        break;
-      case "zig":
-        polygon([
-          [0, 14],
-          [13, 0],
-          [0, -14],
-          [-13, 0],
-        ]);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.beginPath();
-        ctx.arc(0, 0, 4, 0, TAU);
-        ctx.fill();
-        break;
-      case "gunner": {
-        const pts = [];
-        for (let i = 0; i < 6; i++)
-          pts.push([
-            Math.cos((i / 6) * TAU) * 17,
-            Math.sin((i / 6) * TAU) * 17,
-          ]);
-        polygon(pts);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.fillRect(-3, 4, 6, 14);
-        ctx.beginPath();
-        ctx.arc(0, 0, 6, 0, TAU);
-        ctx.fill();
-        break;
-      }
-      case "rock":
-        ctx.rotate(e.rot);
-        ctx.lineWidth = 2.5;
-        polygon(
-          e.shape.map(({ a, m }) => [
-            Math.cos(a) * e.r * m,
-            Math.sin(a) * e.r * m,
-          ]),
-        );
-        ctx.fillStyle = e.flash > 0 ? "#ffffff" : "#44403c";
-        ctx.fill();
-        ctx.stroke();
-        break;
-      case "diver": {
-        if (e.mode === "dive") ctx.rotate(Math.atan2(e.vy, e.vx) - Math.PI / 2);
-        polygon([
-          [0, 15],
-          [10, -10],
-          [0, -4],
-          [-10, -10],
-        ]);
-        ctx.fill();
-        if (e.mode === "wait") {
-          ctx.strokeStyle = "#fb923c";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 20 + Math.sin(time * 20) * 3, 0, TAU);
-          ctx.stroke();
-        }
-        break;
-      }
-      case "boss":
-        drawBoss(e, color);
-        break;
-    }
-    ctx.restore();
-  }
-
-  function drawBoss(e, color) {
-    polygon([
-      [0, 40],
-      [26, 22],
-      [56, 28],
-      [46, -6],
-      [26, -26],
-      [0, -18],
-      [-26, -26],
-      [-46, -6],
-      [-56, 28],
-      [-26, 22],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = "#05060f";
-    polygon([
-      [0, 24],
-      [16, 4],
-      [0, -8],
-      [-16, 4],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = e.hp < e.maxHp / 2 ? "#ef4444" : "#fde047";
-    glow(ctx.fillStyle, 16);
-    ctx.beginPath();
-    ctx.arc(0, 6, 6 + Math.sin(time * 6) * 1.5, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.fillRect(-40, 22, 8, 16);
-    ctx.fillRect(32, 22, 8, 16);
-  }
-
-  function drawPowerup(p) {
-    const def = POWERUPS[p.kind];
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    const pulse = 1 + Math.sin(p.t * 6) * 0.08;
-    ctx.scale(pulse, pulse);
-    glow(def.color, 16);
-    ctx.fillStyle = def.color;
-    ctx.beginPath();
-    ctx.arc(0, 0, p.r, 0, TAU);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#05060f";
-    ctx.font = "bold 14px 'Roboto Mono', monospace";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(def.label, 0, 1);
-    ctx.restore();
   }
 
   function drawMiniShip(x, y, s) {
@@ -1156,38 +1130,63 @@
 
   function drawHud() {
     ctx.save();
-    ctx.shadowBlur = 0;
+    // When the game is drawn small (a phone held sideways), scale the score
+    // and status text up so it stays readable. HW and HH are the play area in
+    // these scaled units.
+    const pxPerUnit = playfield.clientHeight / H || 1;
+    const hs = clamp(0.75 / pxPerUnit, 1, 1.6);
+    ctx.scale(hs, hs);
+    const HW = W / hs;
+    const HH = H / hs;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+    ctx.shadowBlur = 5;
+    ctx.strokeStyle = "rgba(5, 6, 15, 0.9)";
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
     ctx.font = "bold 18px 'Roboto Mono', monospace";
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillStyle = "#e8ebee";
+    ctx.strokeText(score.toLocaleString(), 12, 10);
     ctx.fillText(score.toLocaleString(), 12, 10);
     ctx.font = "12px 'Roboto Mono', monospace";
-    ctx.fillStyle = "#9aa4af";
+    ctx.fillStyle = "#c7d2de";
+    ctx.strokeText(`WAVE ${wave}`, 12, 32);
     ctx.fillText(`WAVE ${wave}`, 12, 32);
     if (combo > 1) {
       ctx.fillStyle = "#facc15";
       ctx.font = "bold 14px 'Roboto Mono', monospace";
+      ctx.strokeText(`COMBO x${combo}`, 12, 48);
       ctx.fillText(`COMBO x${combo}`, 12, 48);
     }
 
     ctx.textAlign = "right";
-    ctx.fillStyle = "#9aa4af";
+    ctx.fillStyle = "#c7d2de";
     ctx.font = "12px 'Roboto Mono', monospace";
-    ctx.fillText(`BEST ${Math.max(best, score).toLocaleString()}`, W - 12, 12);
+    ctx.strokeText(
+      `BEST ${Math.max(best, score).toLocaleString()}`,
+      HW - 12,
+      12,
+    );
+    ctx.fillText(`BEST ${Math.max(best, score).toLocaleString()}`, HW - 12, 12);
     ctx.fillStyle = "#7dd3fc";
     for (let i = 0; i < player.lives; i++)
-      drawMiniShip(W - 18 - i * 22, 40, 0.5);
+      drawMiniShip(HW - 18 - i * 22, 40, 0.5);
 
     // bottom: bombs and active power-ups
     ctx.textAlign = "left";
     ctx.textBaseline = "bottom";
     ctx.font = "14px 'Roboto Mono', monospace";
     ctx.fillStyle = "#f87171";
+    ctx.strokeText(
+      `BOMBS ${"●".repeat(player.bombs)}${"○".repeat(3 - player.bombs)}`,
+      12,
+      HH - 10,
+    );
     ctx.fillText(
       `BOMBS ${"●".repeat(player.bombs)}${"○".repeat(3 - player.bombs)}`,
       12,
-      H - 10,
+      HH - 10,
     );
     const status = [];
     if (player.weapon > 1) status.push(["GUNS " + player.weapon, "#60a5fa"]);
@@ -1195,17 +1194,23 @@
       status.push([`RAPID ${Math.ceil(player.rapid)}`, "#fb923c"]);
     if (player.shield > 0)
       status.push([`SHIELD ${Math.ceil(player.shield)}`, "#34d399"]);
+    if (player.mega > 0)
+      status.push([`MEGA ${Math.ceil(player.mega)}`, "#c084fc"]);
+    if (player.wingman > 0)
+      status.push([`BOT ${Math.ceil(player.wingman)}`, "#22d3ee"]);
+    if (freezeTimer > 0)
+      status.push([`FREEZE ${Math.ceil(freezeTimer)}`, "#38bdf8"]);
     let sx = 12;
     ctx.font = "12px 'Roboto Mono', monospace";
     for (const [text, color] of status) {
       ctx.fillStyle = color;
-      ctx.fillText(text, sx, H - 30);
+      ctx.fillText(text, sx, HH - 30);
       sx += ctx.measureText(text).width + 14;
     }
 
     const boss = enemies.find((e) => e.type === "boss");
     if (boss) {
-      const w = W - 120;
+      const w = HW - 120;
       ctx.fillStyle = "#1f2937";
       ctx.fillRect(60, 70, w, 8);
       ctx.fillStyle = boss.color;
@@ -1217,46 +1222,14 @@
     ctx.restore();
   }
 
-  function draw() {
+  function drawText() {
     ctx.save();
-    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-    ctx.fillStyle = "#05060f";
-    ctx.fillRect(0, 0, W, H);
-
-    if (shake > 0)
-      ctx.translate(rand(-1, 1) * shake * 12, rand(-1, 1) * shake * 12);
-
-    for (const s of stars) {
-      ctx.fillStyle = `rgba(255,255,255,${0.25 + s.speed / 200})`;
-      ctx.fillRect(s.x, s.y, s.size, s.size * (1 + s.speed / 80));
-    }
+    ctx.setTransform(textCanvas.width / W, 0, 0, textCanvas.height / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+    ctx.shadowBlur = 6;
 
     if (state !== "menu") {
-      for (const p of powerups) drawPowerup(p);
-      for (const e of enemies) drawEnemy(e);
-
-      ctx.save();
-      glow("#7dd3fc", 8);
-      ctx.fillStyle = "#bae6fd";
-      for (const b of bullets) ctx.fillRect(b.x - 2, b.y - 8, 4, 14);
-      for (const b of enemyBullets) {
-        glow(b.color, 10);
-        ctx.fillStyle = b.color;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, TAU);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      drawPlayer();
-
-      for (const p of particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.max);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, p.size, p.size);
-      }
-      ctx.globalAlpha = 1;
-
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const f of floaters) {
@@ -1284,40 +1257,77 @@
 
       drawHud();
     }
-
-    if (flash > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${flash})`;
-      ctx.fillRect(-20, -20, W + 40, H + 40);
-    }
     ctx.restore();
   }
 
   // ---------- sizing and loop ----------
   // Fit a 2:3 canvas inside the stage, then match its pixel buffer to the
   // screen so it stays sharp.
-  const stage = canvas.parentElement;
+  const stage = playfield.parentElement;
   function resize() {
     const availW = Math.max(160, stage.clientWidth - 16);
     const availH = Math.max(240, stage.clientHeight - 8);
-    const cssW = Math.floor(Math.min(availW, (availH * W) / H));
-    const cssH = Math.floor((cssW * H) / W);
-    canvas.style.width = `${cssW}px`;
-    canvas.style.height = `${cssH}px`;
+    const width = wideLayout.matches
+      ? Math.round(clamp((H * availW) / availH, BASE_W, MAX_W))
+      : BASE_W;
+    if (width !== W) setWidth(width);
+    const scale = Math.min(availW / W, availH / H);
+    const cssW = Math.floor(W * scale);
+    const cssH = Math.floor(H * scale);
+    playfield.style.width = `${cssW}px`;
+    playfield.style.height = `${cssH}px`;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    textCanvas.width = Math.round(cssW * dpr);
+    textCanvas.height = Math.round(cssH * dpr);
+    scene.resize({ width: W, height: H }, { width: cssW, height: cssH }, dpr);
   }
   window.addEventListener("resize", resize);
+  wideLayout.addEventListener?.("change", resize);
+
+  // Changing the play area's width (rotating, or unfolding the phone) keeps
+  // everything at the same place relative to the edges, mid-game too.
+  function setWidth(width) {
+    const k = width / W;
+    W = width;
+    const lists = [bullets, enemyBullets, enemies, powerups, floaters];
+    for (const list of lists) for (const o of list) o.x *= k;
+    for (const e of enemies) if (e.baseX !== undefined) e.baseX *= k;
+    if (player) player.x *= k;
+    pointer.sx *= k;
+    pointer.px *= k;
+  }
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.033, (now - last) / 1000);
+    const elapsed = (now - last) / 1000;
+    const dt = Math.min(0.033, elapsed);
     last = now;
     update(dt);
-    draw();
+    scene.render(
+      {
+        state,
+        player,
+        wingman: player?.wingman > 0 ? wingmanPosition() : null,
+        enemies,
+        bullets,
+        enemyBullets,
+        powerups,
+        freeze: freezeTimer,
+        shake: state === "playing" ? shake : 0,
+        flash,
+        flashColor,
+      },
+      elapsed,
+      state === "paused" ? 0 : dt,
+      reducedMotion,
+    );
+    drawText();
     requestAnimationFrame(frame);
   }
 
+  for (const control of [muteBtn, pauseBtn, startBtn, bombBtn]) {
+    control.disabled = false;
+  }
   updateMuteButton();
   setOverlay(overlayTitle.textContent, null, "Start");
   resize();
@@ -1382,4 +1392,15 @@
   for (const type of ["touchend", "click", "keydown"]) {
     document.addEventListener(type, wakeAudio, true);
   }
-})();
+}
+
+if (typeof document !== "undefined") {
+  import("./scene/scene.js")
+    .then(({ createScene }) => initGame(createScene))
+    .catch((err) => {
+      console.error("Nova Patrol could not start:", err);
+      document.getElementById("overlay-body").innerHTML =
+        "<p>The 3D graphics could not start. Try reloading the page.</p>";
+      document.getElementById("start-btn").textContent = "Unavailable";
+    });
+}
