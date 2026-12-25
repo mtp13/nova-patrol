@@ -151,3 +151,10 @@ describe(".vercelignore", () => {
     }
   });
 });
+
+describe("vendor", () => {
+  it("ships three.js license next to the bundled module", () => {
+    assert.ok(fs.existsSync(path.join(root, "vendor/three.module.min.js")));
+    assert.match(read("vendor/three-LICENSE.txt"), /MIT License/);
+  });
+});
