@@ -63,10 +63,12 @@
   // ---------- sound (tiny synth, no audio files) ----------
   const SOUNDS = {
     shoot: { wave: "square", f0: 900, f1: 500, d: 0.05, v: 0.015 },
+    mega: { wave: "sawtooth", f0: 520, f1: 1100, d: 0.08, v: 0.03 },
     hit: { wave: "square", f0: 320, f1: 160, d: 0.05, v: 0.03 },
     boom: { wave: "sawtooth", f0: 220, f1: 40, d: 0.35, v: 0.07 },
     big: { wave: "sawtooth", f0: 160, f1: 25, d: 1.2, v: 0.15 },
     power: { wave: "triangle", f0: 400, f1: 1300, d: 0.25, v: 0.08 },
+    freeze: { wave: "sine", f0: 1100, f1: 280, d: 0.45, v: 0.09 },
     hurt: { wave: "sawtooth", f0: 420, f1: 50, d: 0.6, v: 0.12 },
     bomb: { wave: "sawtooth", f0: 140, f1: 30, d: 0.9, v: 0.15 },
     wave: { wave: "triangle", f0: 500, f1: 1000, d: 0.4, v: 0.07 },
@@ -122,6 +124,7 @@
   let score;
   let combo;
   let comboTimer;
+  let freezeTimer = 0;
   let shake;
   let flash;
   let time = 0;
@@ -141,9 +144,12 @@
       lives: 3,
       inv: 0,
       fireCd: 0,
+      wingCd: 0,
       weapon: 1,
       rapid: 0,
       shield: 0,
+      mega: 0,
+      wingman: 0,
       bombs: 1,
     };
     bullets = [];
@@ -155,6 +161,7 @@
     score = 0;
     combo = 1;
     comboTimer = 0;
+    freezeTimer = 0;
     shake = 0;
     flash = 0;
     startWave(1);
@@ -175,14 +182,15 @@
       spawnQueue.push({ type: "boss", gap: 0 });
     } else {
       showBanner(`WAVE ${n}`, n === 1 ? "Get ready!" : "");
-      const table = [["scout", 10]];
-      if (n >= 2) table.push(["zig", 6], ["squad", 2]);
+      const table = [["scout", 9]];
+      if (n >= 2) table.push(["zig", 6], ["bot", 5], ["squad", 2]);
       if (n >= 3) table.push(["rock", 4]);
-      if (n >= 4) table.push(["gunner", 3 + n * 0.3]);
-      if (n >= 6) table.push(["diver", 4 + n * 0.3]);
+      if (n >= 4) table.push(["gunner", 3 + n * 0.25], ["carrier", 2.5]);
+      if (n >= 5) table.push(["mech", 3 + n * 0.25]);
+      if (n >= 6) table.push(["diver", 4 + n * 0.25]);
       // A wider play area gets more enemies, so it stays as busy.
-      const count = Math.round((7 + n * 2) * Math.sqrt(W / BASE_W));
-      const gap = Math.max(0.28, 1.1 - n * 0.07);
+      const count = Math.round((8 + n * 2) * Math.sqrt(W / BASE_W));
+      const gap = Math.max(0.24, 1.05 - n * 0.065);
       for (let i = 0; i < count; i++) {
         spawnQueue.push({ type: pickWeighted(table), gap });
       }
@@ -225,6 +233,46 @@
           vy: 85 * s,
           pts: 150,
           color: "#f472b6",
+        };
+      case "bot":
+        return {
+          type,
+          x: clamp(x, 42, W - 42),
+          y: -26,
+          r: 16,
+          hp: 4,
+          vy: 64 * s,
+          fireCd: rand(1.1, 1.9),
+          pts: 220,
+          color: "#4ade80",
+        };
+      case "carrier":
+        return {
+          type,
+          x: clamp(x, 60, W - 60),
+          y: -36,
+          r: 26,
+          hp: 11,
+          targetY: rand(85, 165),
+          vx: Math.random() < 0.5 ? -55 : 55,
+          spawnCd: 2.2,
+          life: 0,
+          pts: 500,
+          color: "#c084fc",
+        };
+      case "mech":
+        return {
+          type,
+          x: clamp(x, 48, W - 48),
+          y: -30,
+          r: 19,
+          hp: 7,
+          targetY: rand(80, 210),
+          vx: Math.random() < 0.5 ? -85 : 85,
+          fireCd: rand(1.3, 2.0),
+          life: 0,
+          pts: 400,
+          color: "#f97316",
         };
       case "gunner":
         return {
@@ -273,7 +321,7 @@
         };
       case "boss": {
         const level = wave / 5;
-        const hp = 70 + wave * 14;
+        const hp = 75 + wave * 15;
         return {
           type,
           x: W / 2,
@@ -308,7 +356,7 @@
     }
   }
 
-  function fireAt(e, speed, spread = 0) {
+  function fireAt(e, speed, spread = 0, color = "#fde047") {
     const a = Math.atan2(player.y - e.y, player.x - e.x) + spread;
     enemyBullets.push({
       x: e.x,
@@ -316,7 +364,7 @@
       vx: Math.cos(a) * speed,
       vy: Math.sin(a) * speed,
       r: 5,
-      color: "#fde047",
+      color,
     });
   }
 
@@ -343,6 +391,73 @@
         e.y += e.vy * dt;
         e.phase += dt * 3;
         e.x = e.baseX + Math.sin(e.phase) * e.amp;
+        break;
+      case "bot":
+        e.y += e.vy * dt;
+        e.fireCd -= dt;
+        if (e.fireCd <= 0 && e.y > 20 && e.y < H - 180) {
+          enemyBullets.push(
+            {
+              x: e.x - 10,
+              y: e.y + 12,
+              vx: 0,
+              vy: bulletSpeed(),
+              r: 5,
+              color: "#86efac",
+            },
+            {
+              x: e.x + 10,
+              y: e.y + 12,
+              vx: 0,
+              vy: bulletSpeed(),
+              r: 5,
+              color: "#86efac",
+            },
+          );
+          e.fireCd = Math.max(1.2, 2.2 - wave * 0.06);
+        }
+        break;
+      case "carrier":
+        e.life += dt;
+        if (e.life > 16) {
+          e.y += 120 * dt;
+        } else if (e.y < e.targetY) {
+          e.y += 75 * dt;
+        } else {
+          e.x += e.vx * dt;
+          if (e.x < 44 || e.x > W - 44) {
+            e.vx = -e.vx;
+            e.x = clamp(e.x, 44, W - 44);
+          }
+          e.spawnCd -= dt;
+          if (e.spawnCd <= 0 && enemies.length < 22) {
+            const drone = makeEnemy("scout", e.x);
+            drone.y = e.y + 20;
+            enemies.push(drone);
+            e.spawnCd = Math.max(1.7, 2.8 - wave * 0.07);
+          }
+        }
+        break;
+      case "mech":
+        e.life += dt;
+        if (e.life > 14) {
+          e.y += 150 * dt;
+        } else if (e.y < e.targetY) {
+          e.y += 105 * dt;
+        } else {
+          e.x += e.vx * dt;
+          if (e.x < 36 || e.x > W - 36) {
+            e.vx = -e.vx;
+            e.x = clamp(e.x, 36, W - 36);
+          }
+          e.fireCd -= dt;
+          if (e.fireCd <= 0) {
+            for (const off of [-0.18, 0, 0.18]) {
+              fireAt(e, bulletSpeed() * 1.12, off, "#fb923c");
+            }
+            e.fireCd = Math.max(1.1, 2.1 - wave * 0.06);
+          }
+        }
         break;
       case "gunner":
         e.life += dt;
@@ -499,7 +614,15 @@
         });
       }
     }
-    const chance = { gunner: 0.35, diver: 0.15, rock: 0.12 }[e.type] ?? 0.07;
+    const chance =
+      {
+        carrier: 0.9,
+        mech: 0.45,
+        gunner: 0.35,
+        bot: 0.25,
+        diver: 0.16,
+        rock: 0.14,
+      }[e.type] ?? 0.08;
     if (Math.random() < chance) dropPowerup(e.x, e.y);
   }
 
@@ -508,18 +631,24 @@
     P: { color: "#60a5fa", label: "P" },
     R: { color: "#fb923c", label: "R" },
     S: { color: "#34d399", label: "S" },
+    M: { color: "#c084fc", label: "M" },
+    W: { color: "#22d3ee", label: "W" },
+    F: { color: "#38bdf8", label: "F" },
     B: { color: "#f87171", label: "B" },
     L: { color: "#f472b6", label: "♥" },
   };
 
   function dropPowerup(x, y, kind) {
     const table = [
-      ["P", 35],
-      ["R", 25],
-      ["S", 20],
-      ["B", 15],
+      ["P", 26],
+      ["R", 18],
+      ["S", 16],
+      ["M", 14],
+      ["W", 12],
+      ["F", 10],
+      ["B", 10],
     ];
-    if (player.lives < 5) table.push(["L", 5]);
+    if (player.lives < 5) table.push(["L", 6]);
     powerups.push({
       x,
       y,
@@ -531,7 +660,7 @@
   }
 
   function collect(p) {
-    sound("power");
+    sound(p.kind === "F" ? "freeze" : "power");
     let text = "";
     switch (p.kind) {
       case "P":
@@ -550,6 +679,19 @@
       case "S":
         player.shield = 12;
         text = "SHIELD!";
+        break;
+      case "M":
+        player.mega = 7;
+        text = "MEGA LASER!";
+        break;
+      case "W":
+        player.wingman = 14;
+        text = "WINGMAN BOT!";
+        break;
+      case "F":
+        freezeTimer = 5;
+        flash = 0.25;
+        text = "FREEZE PULSE!";
         break;
       case "B":
         player.bombs = Math.min(3, player.bombs + 1);
@@ -572,6 +714,19 @@
   // ---------- player ----------
   function fire() {
     const { x, y } = player;
+    if (player.mega > 0) {
+      bullets.push({
+        x,
+        y: y - 22,
+        vx: 0,
+        vy: -760,
+        r: 9,
+        mega: true,
+        struck: [],
+      });
+      sound("mega");
+      return;
+    }
     const shots = {
       1: [[0, 0]],
       2: [
@@ -602,6 +757,13 @@
     sound("shoot");
   }
 
+  function wingmanPosition() {
+    return {
+      x: player.x + Math.cos(time * 4.5) * 32,
+      y: player.y - 6 + Math.sin(time * 4.5) * 14,
+    };
+  }
+
   function hurtPlayer() {
     if (player.inv > 0) return;
     if (player.shield > 0) {
@@ -614,6 +776,7 @@
     player.lives--;
     player.weapon = Math.max(1, player.weapon - 1);
     player.rapid = 0;
+    player.mega = 0;
     player.inv = 2.2;
     combo = 1;
     shake = 0.5;
@@ -789,8 +952,8 @@
   }
 
   function encouragement() {
-    if (wave < 5) return "Tip: keep moving and grab the P power-ups.";
-    if (wave < 10) return "Tip: save a bomb for the boss's ring attack.";
+    if (wave < 5) return "Tip: grab P for more guns and M for Mega Laser!";
+    if (wave < 10) return "Tip: Freeze Pulse slows down boss bullet rings!";
     return "Amazing flying, pilot!";
   }
 
@@ -843,11 +1006,23 @@
     player.inv = Math.max(0, player.inv - dt);
     player.rapid = Math.max(0, player.rapid - dt);
     player.shield = Math.max(0, player.shield - dt);
+    player.mega = Math.max(0, player.mega - dt);
+    player.wingman = Math.max(0, player.wingman - dt);
+    freezeTimer = Math.max(0, freezeTimer - dt);
+    const enemyDt = freezeTimer > 0 ? dt * 0.35 : dt;
 
     player.fireCd -= dt;
     if (player.fireCd <= 0) {
       fire();
-      player.fireCd = player.rapid > 0 ? 0.09 : 0.2;
+      player.fireCd = player.mega > 0 ? 0.14 : player.rapid > 0 ? 0.09 : 0.2;
+    }
+    if (player.wingman > 0) {
+      player.wingCd -= dt;
+      if (player.wingCd <= 0) {
+        const { x, y } = wingmanPosition();
+        bullets.push({ x, y: y - 8, vx: 0, vy: -680, r: 3.5 });
+        player.wingCd = 0.24;
+      }
     }
 
     comboTimer -= dt;
@@ -855,7 +1030,7 @@
 
     // spawning
     if (spawnQueue.length) {
-      spawnTimer -= dt;
+      spawnTimer -= enemyDt;
       if (spawnTimer <= 0) {
         const next = spawnQueue.shift();
         spawn(next.type);
@@ -884,21 +1059,23 @@
       b.y += b.vy * dt;
     }
     for (const b of enemyBullets) {
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      b.x += b.vx * enemyDt;
+      b.y += b.vy * enemyDt;
     }
 
     for (const e of enemies) {
-      updateEnemy(e, dt);
+      updateEnemy(e, enemyDt);
       e.flash = Math.max(0, (e.flash ?? 0) - dt);
     }
 
     // player bullets vs enemies
     for (const b of bullets) {
       for (const e of enemies) {
-        if (!e.dead && !b.used && hits(b, e)) {
-          b.used = true;
-          damageEnemy(e, 1);
+        if (e.dead || b.used || b.struck?.includes(e)) continue;
+        if (hits(b, e)) {
+          if (b.mega) b.struck.push(e);
+          else b.used = true;
+          damageEnemy(e, b.mega ? 5 : 1);
           particles.push({
             x: b.x,
             y: b.y,
@@ -906,7 +1083,7 @@
             vy: rand(20, 80),
             life: 0.2,
             max: 0.2,
-            color: "#ffffff",
+            color: b.mega ? "#c084fc" : "#ffffff",
             size: 2,
           });
         }
@@ -1008,6 +1185,15 @@
         ctx.stroke();
       }
     }
+    if (player.wingman > 0) {
+      const wingman = wingmanPosition();
+      ctx.translate(wingman.x - x, wingman.y - y);
+      ctx.fillStyle = "#22d3ee";
+      glow("#22d3ee", 12);
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.fillStyle = "#05060f";
+      ctx.fillRect(-2, -2, 4, 3);
+    }
     ctx.restore();
   }
 
@@ -1040,6 +1226,47 @@
         ctx.beginPath();
         ctx.arc(0, 0, 4, 0, TAU);
         ctx.fill();
+        break;
+      case "bot":
+        ctx.fillRect(-13, -12, 26, 22);
+        ctx.fillRect(-16, -2, 4, 10);
+        ctx.fillRect(12, -2, 4, 10);
+        ctx.fillStyle = "#05060f";
+        ctx.fillRect(-9, -6, 18, 6);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(-6, -5, 4, 4);
+        ctx.fillRect(2, -5, 4, 4);
+        break;
+      case "carrier":
+        polygon([
+          [-26, -6],
+          [-14, -18],
+          [14, -18],
+          [26, -6],
+          [22, 12],
+          [-22, 12],
+        ]);
+        ctx.fill();
+        ctx.fillStyle = "#05060f";
+        ctx.fillRect(-14, -6, 28, 10);
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(-8, -3, 16, 4);
+        break;
+      case "mech":
+        polygon([
+          [0, -18],
+          [16, -8],
+          [19, 8],
+          [10, 16],
+          [-10, 16],
+          [-19, 8],
+          [-16, -8],
+        ]);
+        ctx.fill();
+        ctx.fillStyle = "#05060f";
+        ctx.fillRect(-11, -5, 22, 8);
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(-8, -3, 16, 4);
         break;
       case "gunner": {
         const pts = [];
@@ -1210,6 +1437,12 @@
       status.push([`RAPID ${Math.ceil(player.rapid)}`, "#fb923c"]);
     if (player.shield > 0)
       status.push([`SHIELD ${Math.ceil(player.shield)}`, "#34d399"]);
+    if (player.mega > 0)
+      status.push([`MEGA ${Math.ceil(player.mega)}`, "#c084fc"]);
+    if (player.wingman > 0)
+      status.push([`BOT ${Math.ceil(player.wingman)}`, "#22d3ee"]);
+    if (freezeTimer > 0)
+      status.push([`FREEZE ${Math.ceil(freezeTimer)}`, "#38bdf8"]);
     let sx = 12;
     ctx.font = "12px 'Roboto Mono', monospace";
     for (const [text, color] of status) {
@@ -1246,14 +1479,27 @@
       ctx.fillRect(s.x, s.y, s.size, s.size * (1 + s.speed / 80));
     }
 
+    if (freezeTimer > 0 && state === "playing") {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+      ctx.fillRect(0, 0, W, H);
+    }
+
     if (state !== "menu") {
       for (const p of powerups) drawPowerup(p);
       for (const e of enemies) drawEnemy(e);
 
       ctx.save();
-      glow("#7dd3fc", 8);
-      ctx.fillStyle = "#bae6fd";
-      for (const b of bullets) ctx.fillRect(b.x - 2, b.y - 8, 4, 14);
+      for (const b of bullets) {
+        if (b.mega) {
+          glow("#c084fc", 16);
+          ctx.fillStyle = "#e9d5ff";
+          ctx.fillRect(b.x - 5, b.y - 18, 10, 32);
+        } else {
+          glow("#7dd3fc", 8);
+          ctx.fillStyle = "#bae6fd";
+          ctx.fillRect(b.x - 2, b.y - 8, 4, 14);
+        }
+      }
       for (const b of enemyBullets) {
         glow(b.color, 10);
         ctx.fillStyle = b.color;

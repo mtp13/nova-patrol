@@ -10,9 +10,12 @@ waves, grab power-ups and beat a boss every fifth wave. It is served at
 `https://mike.pullen.dev/nova-patrol/` by the `mtp13/mike.pullen.dev` hub, which
 proxies `/nova-patrol/…` to this repo's Vercel project.
 
-Canvas game in `game.js`: waves of five enemy types, a boss every 5th wave,
-power-ups, bombs, a combo multiplier, and a high score in `localStorage`. Sound
-effects come from a tiny Web Audio synth.
+Canvas game in `game.js`: waves of eight enemy types (including Mecha Bots,
+Drone Carriers and Laser Mechs), a boss every 5th wave, eight power-ups
+(including Mega Laser, Wingman Bot and Freeze Pulse), bombs, a combo multiplier,
+and a high score in `localStorage`. Sound effects come from a tiny Web Audio
+synth. Two-player co-op is unfinished and lives on the `feat/two-player-coop`
+branch.
 
 - **Dev dependencies for tooling are allowed, runtime dependencies are not, and
   there must never be a build step.** The browser loads `game.js` directly as a
