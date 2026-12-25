@@ -10,9 +10,11 @@ waves, grab power-ups and beat a boss every fifth wave. It is served at
 `https://mike.pullen.dev/nova-patrol/` by the `mtp13/mike.pullen.dev` hub, which
 proxies `/nova-patrol/…` to this repo's Vercel project.
 
-Canvas game in `game.js`: waves of five enemy types, a boss every 5th wave,
-power-ups, bombs, a combo multiplier, and a high score in `localStorage`. Sound
-effects come from a tiny Web Audio synth.
+Canvas game in `game.js`: solo or 2-player room-code co-op across two iPads or
+browsers. Waves of eight enemy types (including Mecha Bots, Drone Carriers, and
+Laser Mechs), a boss every 5th wave, eight power-ups (including Mega Laser,
+Wingman Bot, and Freeze Pulse), bombs, a combo multiplier, and a high score in
+`localStorage`. Sound effects come from a tiny Web Audio synth.
 
 - **Dev dependencies for tooling are allowed, runtime dependencies are not, and
   there must never be a build step.** The browser loads `game.js` directly as a
@@ -47,7 +49,9 @@ opens monthly grouped PRs for the npm dev dependencies and GitHub Actions.
 | `fonts/`                                             | Self-hosted Roboto Mono (woff2) and its `OFL.txt` license                      |
 | `favicon.svg`, `favicon.png`, `apple-touch-icon.png` | The game's own icon: SVG, a 48×48 PNG fallback, and an opaque 180×180 iOS icon |
 | `vercel.json`, `.vercelignore`                       | CSP and cache headers, deploy rule, and deploy exclusion list                  |
+| `relay/`                                             | Cloudflare Worker + Durable Object WebSocket relay for 2-player rooms          |
 | `tests/vercel.test.js`                               | Guards the branch-deployment rule (only `master` deploys)                      |
+| `tests/coop.test.js`                                 | Unit tests for room-code validation and deterministic rock shapes              |
 | `manifest.webmanifest`                               | Home-screen manifest: opens full screen (`display: standalone`)                |
 | `tests/site.test.js`                                 | Checks assets, relative paths, the CSP, no inline code, and the phone guards   |
 

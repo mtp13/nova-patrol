@@ -1,6 +1,7 @@
 # Tooling and docs: not part of the site. Excluding package.json also stops
 # Vercel from running npm install, since the site needs no build.
 .github/
+relay/
 tests/
 node_modules/
 package.json
