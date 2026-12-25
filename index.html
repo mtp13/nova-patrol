@@ -7,6 +7,8 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <link rel="stylesheet" href="style.css" />
+    <link rel="modulepreload" href="vendor/three.module.min.js" />
+    <link rel="modulepreload" href="scene/scene.js" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/png" sizes="48x48" href="favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
@@ -24,15 +26,28 @@
         >←<span class="back-label"> mike.pullen.dev</span></a
       >
       <div class="buttons">
-        <button type="button" id="mute-btn" aria-label="Mute sound">🔊</button>
-        <button type="button" id="pause-btn" aria-label="Pause">⏸</button>
+        <button type="button" id="mute-btn" aria-label="Mute sound" disabled>
+          🔊
+        </button>
+        <button type="button" id="pause-btn" aria-label="Pause" disabled>
+          ⏸
+        </button>
       </div>
     </div>
     <main class="stage">
-      <canvas id="game" width="480" height="720">
-        Nova Patrol is a space shooter game. It needs a browser with canvas
-        support.
-      </canvas>
+      <div class="playfield" id="playfield">
+        <canvas id="game" width="480" height="720">
+          Nova Patrol is a space shooter game. It needs a browser with WebGL
+          support.
+        </canvas>
+        <canvas
+          id="game-text"
+          class="game-text"
+          width="480"
+          height="720"
+          aria-hidden="true"
+        ></canvas>
+      </div>
       <div id="overlay" class="overlay">
         <h1 id="overlay-title">Nova Patrol</h1>
         <div id="overlay-body" class="overlay-body">
@@ -59,9 +74,17 @@
           <p class="tip">Chain kills quickly for a score multiplier!</p>
         </div>
         <p id="overlay-best" class="best"></p>
-        <button type="button" id="start-btn" class="start">Start</button>
+        <button type="button" id="start-btn" class="start" disabled>
+          Loading…
+        </button>
       </div>
-      <button type="button" id="bomb-btn" class="bomb" aria-label="Drop bomb">
+      <button
+        type="button"
+        id="bomb-btn"
+        class="bomb"
+        aria-label="Drop bomb"
+        disabled
+      >
         💣
       </button>
     </main>

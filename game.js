@@ -1,9 +1,6 @@
 "use strict";
 
-// Nova Patrol: a wave-based space shooter. Everything is drawn in game units
-// and scaled to fit the screen. The play area is 720 units tall and normally
-// 480 wide; on a touch screen held sideways it widens to fill the screen.
-(() => {
+function initGame(createScene) {
   const BASE_W = 480;
   const MAX_W = 1400;
   const H = 720;
@@ -11,10 +8,16 @@
   const wideLayout = window.matchMedia(
     "(orientation: landscape) and (pointer: coarse)",
   );
-  const TAU = Math.PI * 2;
+  const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reducedMotion = reducedQuery.matches;
+  reducedQuery.addEventListener?.("change", (ev) => {
+    reducedMotion = ev.matches;
+  });
 
+  const playfield = document.getElementById("playfield");
   const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
+  const textCanvas = document.getElementById("game-text");
+  const ctx = textCanvas.getContext("2d");
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlay-title");
   const overlayBody = document.getElementById("overlay-body");
@@ -113,28 +116,34 @@
   let enemyBullets = [];
   let enemies = [];
   let powerups = [];
-  let particles = [];
   let floaters = [];
   let spawnQueue;
   let spawnTimer;
-  let wave;
+  let wave = 1;
   let waveDone;
   let nextWaveTimer;
   let banner = null;
-  let score;
-  let combo;
-  let comboTimer;
+  let score = 0;
+  let combo = 1;
+  let comboTimer = 0;
   let freezeTimer = 0;
-  let shake;
-  let flash;
+  let shake = 0;
+  let flash = 0;
+  let flashColor = [1, 1, 1];
   let time = 0;
 
-  const stars = Array.from({ length: 90 }, () => ({
-    x: rand(0, W),
-    y: rand(0, H),
-    speed: rand(20, 140),
-    size: rand(0.5, 2),
-  }));
+  const POWERUPS = {
+    P: { color: "#60a5fa", label: "P" },
+    R: { color: "#fb923c", label: "R" },
+    S: { color: "#34d399", label: "S" },
+    M: { color: "#c084fc", label: "M" },
+    W: { color: "#22d3ee", label: "W" },
+    F: { color: "#38bdf8", label: "F" },
+    B: { color: "#f87171", label: "B" },
+    L: { color: "#f472b6", label: "♥" },
+  };
+
+  const scene = createScene(canvas, POWERUPS);
 
   function resetGame() {
     player = {
@@ -156,7 +165,6 @@
     enemyBullets = [];
     enemies = [];
     powerups = [];
-    particles = [];
     floaters = [];
     score = 0;
     combo = 1;
@@ -164,6 +172,7 @@
     freezeTimer = 0;
     shake = 0;
     flash = 0;
+    flashColor = [1, 1, 1];
     startWave(1);
   }
 
@@ -173,6 +182,7 @@
 
   function startWave(n) {
     wave = n;
+    scene.setWave(n);
     waveDone = false;
     nextWaveTimer = 0;
     spawnQueue = [];
@@ -199,6 +209,7 @@
   }
 
   // ---------- enemies ----------
+  const TAU = Math.PI * 2;
   function rockShape(points) {
     return Array.from({ length: points }, (_, i) => ({
       a: (i / points) * TAU,
@@ -434,6 +445,7 @@
             const drone = makeEnemy("scout", e.x);
             drone.y = e.y + 20;
             enemies.push(drone);
+            scene.carrierLaunch(e.x, e.y + 18, reducedMotion);
             e.spawnCd = Math.max(1.7, 2.8 - wave * 0.07);
           }
         }
@@ -586,17 +598,21 @@
     comboTimer = 1.6;
 
     if (e.type === "boss") {
-      explode(e.x, e.y, e.color, 120, 380);
-      explode(e.x, e.y, "#ffffff", 60, 250);
+      scene.bossExplode(e.x, e.y, e.color, reducedMotion);
       shake = 0.8;
-      flash = 0.4;
+      flashColor = [1, 0.94, 0.88];
+      flash = 0.45;
       sound("big");
       dropPowerup(e.x - 30, e.y, "L");
       dropPowerup(e.x + 30, e.y, "P");
       enemyBullets = [];
       return;
     }
-    explode(e.x, e.y, e.color, e.r * 1.6, 180);
+    if (e.type === "rock") {
+      scene.rockBreak(e, reducedMotion);
+    } else {
+      scene.enemyExplode(e.x, e.y, e.color, e.r, reducedMotion);
+    }
     sound("boom");
 
     if (e.type === "rock" && e.big) {
@@ -627,17 +643,6 @@
   }
 
   // ---------- power-ups ----------
-  const POWERUPS = {
-    P: { color: "#60a5fa", label: "P" },
-    R: { color: "#fb923c", label: "R" },
-    S: { color: "#34d399", label: "S" },
-    M: { color: "#c084fc", label: "M" },
-    W: { color: "#22d3ee", label: "W" },
-    F: { color: "#38bdf8", label: "F" },
-    B: { color: "#f87171", label: "B" },
-    L: { color: "#f472b6", label: "♥" },
-  };
-
   function dropPowerup(x, y, kind) {
     const table = [
       ["P", 26],
@@ -661,6 +666,7 @@
 
   function collect(p) {
     sound(p.kind === "F" ? "freeze" : "power");
+    scene.powerupPulse(p.x, p.y, POWERUPS[p.kind].color, reducedMotion);
     let text = "";
     switch (p.kind) {
       case "P":
@@ -690,7 +696,9 @@
         break;
       case "F":
         freezeTimer = 5;
-        flash = 0.25;
+        flashColor = [0.35, 0.88, 1];
+        flash = 0.28;
+        scene.freezeBurst(p.x, p.y, W, H, reducedMotion);
         text = "FREEZE PULSE!";
         break;
       case "B":
@@ -724,6 +732,7 @@
         mega: true,
         struck: [],
       });
+      scene.muzzle(x, y - 24, [4.6, 1.2, 7.6], 46);
       sound("mega");
       return;
     }
@@ -753,6 +762,7 @@
         vy: -Math.cos(angle) * 650,
         r: 4,
       });
+      scene.muzzle(x + dx, y - 16);
     }
     sound("shoot");
   }
@@ -769,7 +779,7 @@
     if (player.shield > 0) {
       player.shield = 0;
       player.inv = 1;
-      explode(player.x, player.y, "#34d399", 20, 150);
+      scene.shieldBreak(player.x, player.y, reducedMotion);
       sound("hit");
       return;
     }
@@ -780,7 +790,7 @@
     player.inv = 2.2;
     combo = 1;
     shake = 0.5;
-    explode(player.x, player.y, "#7dd3fc", 40, 220);
+    scene.playerExplode(player.x, player.y, player.lives <= 0, reducedMotion);
     sound("hurt");
     if (player.lives <= 0) gameOver();
   }
@@ -789,29 +799,12 @@
     if (state !== "playing" || player.bombs <= 0) return;
     player.bombs--;
     enemyBullets = [];
+    flashColor = [1, 0.82, 0.45];
     flash = 0.5;
     shake = 0.4;
+    scene.bombBlast(player.x, player.y, W, H, reducedMotion);
     sound("bomb");
     for (const e of [...enemies]) damageEnemy(e, e.type === "boss" ? 20 : 12);
-  }
-
-  // ---------- particles ----------
-  function explode(x, y, color, count, speed) {
-    for (let i = 0; i < count; i++) {
-      const a = rand(0, TAU);
-      const sp = rand(0.2, 1) * speed;
-      const life = rand(0.3, 0.9);
-      particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        life,
-        max: life,
-        color,
-        size: rand(1.5, 3.5),
-      });
-    }
   }
 
   // ---------- input ----------
@@ -960,25 +953,10 @@
   // ---------- update ----------
   function update(dt) {
     time += dt;
-    for (const s of stars) {
-      s.y += s.speed * dt * (state === "playing" ? 1 : 0.3);
-      if (s.y > H) {
-        s.y = 0;
-        s.x = rand(0, W);
-      }
-    }
     if (banner) {
       banner.t -= dt;
       if (banner.t <= 0) banner = null;
     }
-    for (const p of particles) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= 0.97;
-      p.vy *= 0.97;
-      p.life -= dt;
-    }
-    particles = particles.filter((p) => p.life > 0);
     for (const f of floaters) {
       f.y -= 40 * dt;
       f.t -= dt;
@@ -1021,6 +999,7 @@
       if (player.wingCd <= 0) {
         const { x, y } = wingmanPosition();
         bullets.push({ x, y: y - 8, vx: 0, vy: -680, r: 3.5 });
+        scene.muzzle(x, y - 8, [0.9, 3.8, 5.6], 18);
         player.wingCd = 0.24;
       }
     }
@@ -1076,16 +1055,13 @@
           if (b.mega) b.struck.push(e);
           else b.used = true;
           damageEnemy(e, b.mega ? 5 : 1);
-          particles.push({
-            x: b.x,
-            y: b.y,
-            vx: rand(-60, 60),
-            vy: rand(20, 80),
-            life: 0.2,
-            max: 0.2,
-            color: b.mega ? "#c084fc" : "#ffffff",
-            size: 2,
-          });
+          scene.hitSpark(
+            b.x,
+            b.y,
+            b.mega ? "#c084fc" : e.color,
+            Boolean(b.mega),
+            reducedMotion,
+          );
         }
       }
     }
@@ -1124,7 +1100,7 @@
     powerups = powerups.filter((p) => !p.used && p.y < H + 20);
   }
 
-  // ---------- drawing ----------
+  // ---------- HUD & text overlay ----------
   function polygon(points) {
     ctx.beginPath();
     points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -1134,244 +1110,6 @@
   function glow(color, blur = 12) {
     ctx.shadowColor = color;
     ctx.shadowBlur = blur;
-  }
-
-  function drawPlayer() {
-    if (state === "over") return;
-    if (player.inv > 0 && Math.floor(time * 15) % 2 === 0) return;
-    const { x, y } = player;
-    ctx.save();
-    ctx.translate(x, y);
-    // engine flame
-    const flame = 10 + Math.sin(time * 40) * 4;
-    ctx.fillStyle = "#fb923c";
-    glow("#fb923c", 15);
-    polygon([
-      [-5, 12],
-      [5, 12],
-      [0, 12 + flame],
-    ]);
-    ctx.fill();
-    // body
-    glow("#7dd3fc", 14);
-    ctx.fillStyle = "#e0f2fe";
-    polygon([
-      [0, -18],
-      [6, -4],
-      [16, 8],
-      [16, 13],
-      [5, 10],
-      [-5, 10],
-      [-16, 13],
-      [-16, 8],
-      [-6, -4],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = "#0ea5e9";
-    polygon([
-      [0, -10],
-      [3, -2],
-      [-3, -2],
-    ]);
-    ctx.fill();
-    if (player.shield > 0) {
-      const fading = player.shield < 2 && Math.floor(time * 8) % 2 === 0;
-      if (!fading) {
-        ctx.strokeStyle = "#34d399";
-        ctx.lineWidth = 2;
-        glow("#34d399", 18);
-        ctx.beginPath();
-        ctx.arc(0, 0, 24, 0, TAU);
-        ctx.stroke();
-      }
-    }
-    if (player.wingman > 0) {
-      const wingman = wingmanPosition();
-      ctx.translate(wingman.x - x, wingman.y - y);
-      ctx.fillStyle = "#22d3ee";
-      glow("#22d3ee", 12);
-      ctx.fillRect(-5, -5, 10, 10);
-      ctx.fillStyle = "#05060f";
-      ctx.fillRect(-2, -2, 4, 3);
-    }
-    ctx.restore();
-  }
-
-  function drawEnemy(e) {
-    ctx.save();
-    ctx.translate(e.x, e.y);
-    const color = e.flash > 0 ? "#ffffff" : e.color;
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
-    glow(e.color, 12);
-    switch (e.type) {
-      case "scout":
-        polygon([
-          [0, 12],
-          [12, -8],
-          [0, -3],
-          [-12, -8],
-        ]);
-        ctx.fill();
-        break;
-      case "zig":
-        polygon([
-          [0, 14],
-          [13, 0],
-          [0, -14],
-          [-13, 0],
-        ]);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.beginPath();
-        ctx.arc(0, 0, 4, 0, TAU);
-        ctx.fill();
-        break;
-      case "bot":
-        ctx.fillRect(-13, -12, 26, 22);
-        ctx.fillRect(-16, -2, 4, 10);
-        ctx.fillRect(12, -2, 4, 10);
-        ctx.fillStyle = "#05060f";
-        ctx.fillRect(-9, -6, 18, 6);
-        ctx.fillStyle = "#ef4444";
-        ctx.fillRect(-6, -5, 4, 4);
-        ctx.fillRect(2, -5, 4, 4);
-        break;
-      case "carrier":
-        polygon([
-          [-26, -6],
-          [-14, -18],
-          [14, -18],
-          [26, -6],
-          [22, 12],
-          [-22, 12],
-        ]);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.fillRect(-14, -6, 28, 10);
-        ctx.fillStyle = "#facc15";
-        ctx.fillRect(-8, -3, 16, 4);
-        break;
-      case "mech":
-        polygon([
-          [0, -18],
-          [16, -8],
-          [19, 8],
-          [10, 16],
-          [-10, 16],
-          [-19, 8],
-          [-16, -8],
-        ]);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.fillRect(-11, -5, 22, 8);
-        ctx.fillStyle = "#fde047";
-        ctx.fillRect(-8, -3, 16, 4);
-        break;
-      case "gunner": {
-        const pts = [];
-        for (let i = 0; i < 6; i++)
-          pts.push([
-            Math.cos((i / 6) * TAU) * 17,
-            Math.sin((i / 6) * TAU) * 17,
-          ]);
-        polygon(pts);
-        ctx.fill();
-        ctx.fillStyle = "#05060f";
-        ctx.fillRect(-3, 4, 6, 14);
-        ctx.beginPath();
-        ctx.arc(0, 0, 6, 0, TAU);
-        ctx.fill();
-        break;
-      }
-      case "rock":
-        ctx.rotate(e.rot);
-        ctx.lineWidth = 2.5;
-        polygon(
-          e.shape.map(({ a, m }) => [
-            Math.cos(a) * e.r * m,
-            Math.sin(a) * e.r * m,
-          ]),
-        );
-        ctx.fillStyle = e.flash > 0 ? "#ffffff" : "#44403c";
-        ctx.fill();
-        ctx.stroke();
-        break;
-      case "diver": {
-        if (e.mode === "dive") ctx.rotate(Math.atan2(e.vy, e.vx) - Math.PI / 2);
-        polygon([
-          [0, 15],
-          [10, -10],
-          [0, -4],
-          [-10, -10],
-        ]);
-        ctx.fill();
-        if (e.mode === "wait") {
-          ctx.strokeStyle = "#fb923c";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 20 + Math.sin(time * 20) * 3, 0, TAU);
-          ctx.stroke();
-        }
-        break;
-      }
-      case "boss":
-        drawBoss(e, color);
-        break;
-    }
-    ctx.restore();
-  }
-
-  function drawBoss(e, color) {
-    polygon([
-      [0, 40],
-      [26, 22],
-      [56, 28],
-      [46, -6],
-      [26, -26],
-      [0, -18],
-      [-26, -26],
-      [-46, -6],
-      [-56, 28],
-      [-26, 22],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = "#05060f";
-    polygon([
-      [0, 24],
-      [16, 4],
-      [0, -8],
-      [-16, 4],
-    ]);
-    ctx.fill();
-    ctx.fillStyle = e.hp < e.maxHp / 2 ? "#ef4444" : "#fde047";
-    glow(ctx.fillStyle, 16);
-    ctx.beginPath();
-    ctx.arc(0, 6, 6 + Math.sin(time * 6) * 1.5, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.fillRect(-40, 22, 8, 16);
-    ctx.fillRect(32, 22, 8, 16);
-  }
-
-  function drawPowerup(p) {
-    const def = POWERUPS[p.kind];
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    const pulse = 1 + Math.sin(p.t * 6) * 0.08;
-    ctx.scale(pulse, pulse);
-    glow(def.color, 16);
-    ctx.fillStyle = def.color;
-    ctx.beginPath();
-    ctx.arc(0, 0, p.r, 0, TAU);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#05060f";
-    ctx.font = "bold 14px 'Roboto Mono', monospace";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(def.label, 0, 1);
-    ctx.restore();
   }
 
   function drawMiniShip(x, y, s) {
@@ -1393,29 +1131,41 @@
     // When the game is drawn small (a phone held sideways), scale the score
     // and status text up so it stays readable. HW and HH are the play area in
     // these scaled units.
-    const pxPerUnit = canvas.clientHeight / H || 1;
+    const pxPerUnit = playfield.clientHeight / H || 1;
     const hs = clamp(0.75 / pxPerUnit, 1, 1.6);
     ctx.scale(hs, hs);
     const HW = W / hs;
     const HH = H / hs;
-    ctx.shadowBlur = 0;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+    ctx.shadowBlur = 5;
+    ctx.strokeStyle = "rgba(5, 6, 15, 0.9)";
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
     ctx.font = "bold 18px 'Roboto Mono', monospace";
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillStyle = "#e8ebee";
+    ctx.strokeText(score.toLocaleString(), 12, 10);
     ctx.fillText(score.toLocaleString(), 12, 10);
     ctx.font = "12px 'Roboto Mono', monospace";
-    ctx.fillStyle = "#9aa4af";
+    ctx.fillStyle = "#c7d2de";
+    ctx.strokeText(`WAVE ${wave}`, 12, 32);
     ctx.fillText(`WAVE ${wave}`, 12, 32);
     if (combo > 1) {
       ctx.fillStyle = "#facc15";
       ctx.font = "bold 14px 'Roboto Mono', monospace";
+      ctx.strokeText(`COMBO x${combo}`, 12, 48);
       ctx.fillText(`COMBO x${combo}`, 12, 48);
     }
 
     ctx.textAlign = "right";
-    ctx.fillStyle = "#9aa4af";
+    ctx.fillStyle = "#c7d2de";
     ctx.font = "12px 'Roboto Mono', monospace";
+    ctx.strokeText(
+      `BEST ${Math.max(best, score).toLocaleString()}`,
+      HW - 12,
+      12,
+    );
     ctx.fillText(`BEST ${Math.max(best, score).toLocaleString()}`, HW - 12, 12);
     ctx.fillStyle = "#7dd3fc";
     for (let i = 0; i < player.lives; i++)
@@ -1426,6 +1176,11 @@
     ctx.textBaseline = "bottom";
     ctx.font = "14px 'Roboto Mono', monospace";
     ctx.fillStyle = "#f87171";
+    ctx.strokeText(
+      `BOMBS ${"●".repeat(player.bombs)}${"○".repeat(3 - player.bombs)}`,
+      12,
+      HH - 10,
+    );
     ctx.fillText(
       `BOMBS ${"●".repeat(player.bombs)}${"○".repeat(3 - player.bombs)}`,
       12,
@@ -1465,59 +1220,14 @@
     ctx.restore();
   }
 
-  function draw() {
+  function drawText() {
     ctx.save();
-    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-    ctx.fillStyle = "#05060f";
-    ctx.fillRect(0, 0, W, H);
-
-    if (shake > 0)
-      ctx.translate(rand(-1, 1) * shake * 12, rand(-1, 1) * shake * 12);
-
-    for (const s of stars) {
-      ctx.fillStyle = `rgba(255,255,255,${0.25 + s.speed / 200})`;
-      ctx.fillRect(s.x, s.y, s.size, s.size * (1 + s.speed / 80));
-    }
-
-    if (freezeTimer > 0 && state === "playing") {
-      ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
-      ctx.fillRect(0, 0, W, H);
-    }
+    ctx.setTransform(textCanvas.width / W, 0, 0, textCanvas.height / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+    ctx.shadowBlur = 6;
 
     if (state !== "menu") {
-      for (const p of powerups) drawPowerup(p);
-      for (const e of enemies) drawEnemy(e);
-
-      ctx.save();
-      for (const b of bullets) {
-        if (b.mega) {
-          glow("#c084fc", 16);
-          ctx.fillStyle = "#e9d5ff";
-          ctx.fillRect(b.x - 5, b.y - 18, 10, 32);
-        } else {
-          glow("#7dd3fc", 8);
-          ctx.fillStyle = "#bae6fd";
-          ctx.fillRect(b.x - 2, b.y - 8, 4, 14);
-        }
-      }
-      for (const b of enemyBullets) {
-        glow(b.color, 10);
-        ctx.fillStyle = b.color;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, TAU);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      drawPlayer();
-
-      for (const p of particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.max);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, p.size, p.size);
-      }
-      ctx.globalAlpha = 1;
-
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const f of floaters) {
@@ -1545,18 +1255,13 @@
 
       drawHud();
     }
-
-    if (flash > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${flash})`;
-      ctx.fillRect(-20, -20, W + 40, H + 40);
-    }
     ctx.restore();
   }
 
   // ---------- sizing and loop ----------
   // Fit a 2:3 canvas inside the stage, then match its pixel buffer to the
   // screen so it stays sharp.
-  const stage = canvas.parentElement;
+  const stage = playfield.parentElement;
   function resize() {
     const availW = Math.max(160, stage.clientWidth - 16);
     const availH = Math.max(240, stage.clientHeight - 8);
@@ -1567,11 +1272,12 @@
     const scale = Math.min(availW / W, availH / H);
     const cssW = Math.floor(W * scale);
     const cssH = Math.floor(H * scale);
-    canvas.style.width = `${cssW}px`;
-    canvas.style.height = `${cssH}px`;
+    playfield.style.width = `${cssW}px`;
+    playfield.style.height = `${cssH}px`;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    textCanvas.width = Math.round(cssW * dpr);
+    textCanvas.height = Math.round(cssH * dpr);
+    scene.resize({ width: W, height: H }, { width: cssW, height: cssH }, dpr);
   }
   window.addEventListener("resize", resize);
   wideLayout.addEventListener?.("change", resize);
@@ -1581,8 +1287,8 @@
   function setWidth(width) {
     const k = width / W;
     W = width;
-    const lists = [stars, bullets, enemyBullets, enemies, powerups, particles];
-    for (const list of [...lists, floaters]) for (const o of list) o.x *= k;
+    const lists = [bullets, enemyBullets, enemies, powerups, floaters];
+    for (const list of lists) for (const o of list) o.x *= k;
     for (const e of enemies) if (e.baseX !== undefined) e.baseX *= k;
     if (player) player.x *= k;
     pointer.sx *= k;
@@ -1591,13 +1297,35 @@
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.033, (now - last) / 1000);
+    const elapsed = (now - last) / 1000;
+    const dt = Math.min(0.033, elapsed);
     last = now;
     update(dt);
-    draw();
+    scene.render(
+      {
+        state,
+        player,
+        wingman: player?.wingman > 0 ? wingmanPosition() : null,
+        enemies,
+        bullets,
+        enemyBullets,
+        powerups,
+        freeze: freezeTimer,
+        shake: state === "playing" ? shake : 0,
+        flash,
+        flashColor,
+      },
+      elapsed,
+      state === "paused" ? 0 : dt,
+      reducedMotion,
+    );
+    drawText();
     requestAnimationFrame(frame);
   }
 
+  for (const control of [muteBtn, pauseBtn, startBtn, bombBtn]) {
+    control.disabled = false;
+  }
   updateMuteButton();
   setOverlay(overlayTitle.textContent, null, "Start");
   resize();
@@ -1662,4 +1390,15 @@
   for (const type of ["touchend", "click", "keydown"]) {
     document.addEventListener(type, wakeAudio, true);
   }
-})();
+}
+
+if (typeof document !== "undefined") {
+  import("./scene/scene.js")
+    .then(({ createScene }) => initGame(createScene))
+    .catch((err) => {
+      console.error("Nova Patrol could not start:", err);
+      document.getElementById("overlay-body").innerHTML =
+        "<p>The 3D graphics could not start. Try reloading the page.</p>";
+      document.getElementById("start-btn").textContent = "Unavailable";
+    });
+}
